@@ -813,7 +813,16 @@ function createWindow({ splash = false } = {}) {
   thumbar.clear();
 
   void mainWindow.loadURL(splash ? splashUrl() : APP_ORIGIN);
-  if (splash) mainWindow.once("ready-to-show", () => mainWindow?.show());
+  if (splash) {
+    mainWindow.once("ready-to-show", () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      try {
+        mainWindow.show();
+      } catch (error) {
+        bootLog(`[window] splash show failed: ${error?.message || error}`);
+      }
+    });
+  }
   return mainWindow;
 }
 
@@ -1106,9 +1115,16 @@ function showWindow() {
     createWindow();
     return;
   }
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
+  // A tray/notification/second-instance click can race window teardown: the
+  // native window is gone but the JS reference is not null yet. Never let that
+  // surface as Electron's "Object has been destroyed" crash dialog.
+  try {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  } catch (error) {
+    bootLog(`[window] show failed: ${error?.message || error}`);
+  }
 }
 
 // ---- self-update (electron-updater, GitHub releases feed) -------------------
