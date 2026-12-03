@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ProxyAgent, fetch as proxyFetch } from "undici";
 import { requireStreamifyRequest } from "../_lib/request-guard";
 import { getProviderEndpoints } from "../../lib/provider-endpoints";
+import { savedManualProxyUrl } from "../../lib/proxy-config";
 
 const AUDIO_REQUEST_TIMEOUT_MS = 20000;
 const RETRYABLE_ERROR_CODES = new Set([
@@ -95,6 +96,13 @@ function headersToIncomingHttpHeaders(
   return result;
 }
 
+// The desktop main process hands the media proxy over in env; a `next dev`
+// server started by the dev script never sees it, so the saved manual proxy
+// stands in (main.js resolves the same file for the packaged app).
+async function mediaProxyUrl(): Promise<string> {
+  return process.env.STREAMIFY_MEDIA_PROXY || (await savedManualProxyUrl());
+}
+
 // Tries the media proxy the desktop app handed over (STREAMIFY_MEDIA_PROXY).
 // Returns null when the proxy is unusable so the caller can fall back to a
 // direct fetch. Uses its own abort controller: this runs before any other
@@ -104,7 +112,7 @@ async function requestAudioStreamViaProxy(
   headers: Record<string, string>,
   redirectChain: string[],
 ): Promise<ProxiedAudioResponse | null> {
-  const proxyUrl = process.env.STREAMIFY_MEDIA_PROXY;
+  const proxyUrl = await mediaProxyUrl();
   if (!proxyUrl) return null;
 
   const controller = new AbortController();
@@ -166,7 +174,7 @@ async function requestAudioStream(
     // trickles bytes at a few hundred per second (measured ~800 B/s against
     // aac.saavncdn.com), so the track buffers forever instead of erroring.
     // When the app hands over a proxy, media goes through it first.
-    if (retryCount === 0 && process.env.STREAMIFY_MEDIA_PROXY) {
+    if (retryCount === 0 && (await mediaProxyUrl())) {
       const viaProxy = await requestAudioStreamViaProxy(
         audioUrl,
         headers,

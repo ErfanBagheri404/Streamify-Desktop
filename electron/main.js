@@ -23,6 +23,7 @@ const path = require("path");
 const fs = require("fs");
 const { parseM3u, writeM3u } = require("./m3u");
 const http = require("http");
+const net = require("net");
 const { spawn, execFileSync } = require("child_process");
 const { pathToFileURL } = require("url");
 
@@ -588,14 +589,20 @@ async function startNext() {
   //
   // The two layouts differ: the repo keeps standalone at
   // app/.next/standalone/server.js, while electron-builder flattens it to
-  // resources/app/server.js (see package.json extraResources). So pick by
-  // mode, not by sniffing — sniffing would also make dev silently serve the
-  // stale standalone build instead of hot-reloading.
-  const standaloneDir = app.isPackaged
-    ? appDir
-    : path.join(appDir, ".next", "standalone");
+  // resources/app/server.js (see package.json extraResources). Pick by mode,
+  // not by sniffing: the repo almost always has a stale standalone build
+  // lying around, and serving that in dev ran old code with no hot reload.
+  const standaloneDir = appDir;
   const standaloneServer = path.join(standaloneDir, "server.js");
-  const isStandalone = fs.existsSync(standaloneServer);
+  const isStandalone = app.isPackaged;
+
+  // `npm run dev` starts `next dev` on this port before Electron; spawning a
+  // second server only raced it for the bind and then either exited or served
+  // stale output. Attach to the running one instead.
+  if (!isStandalone && (await isListening(APP_PORT))) {
+    bootLog(`[next] reusing server already listening on ${APP_PORT}`);
+    return null;
+  }
   const args = isStandalone
     ? [standaloneServer]
     : [
@@ -665,6 +672,24 @@ function failureHtml(detail) {
       <h2>Streamify failed to start</h2>
       <pre style="color:#f88;white-space:pre-wrap">${detail.replace(/</g, "&lt;")}</pre>
       </body>`;
+}
+
+// True when something already accepts connections on the port. Used to avoid
+// spawning a second Next server beside the dev script's own.
+function isListening(port) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (open) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(open);
+    };
+    const socket = net.connect({ port, host: "127.0.0.1" });
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+    socket.setTimeout(750, () => done(false));
+  });
 }
 
 function createSplash() {

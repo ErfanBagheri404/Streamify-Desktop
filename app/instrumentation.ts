@@ -17,18 +17,30 @@
 //      the proxy is read from env at construction time. So env must be set
 //      before the agent is built.
 //
-// With no proxy env vars this whole thing is a no-op.
+// With no proxy env vars this whole thing is a no-op, unless the saved manual
+// proxy (see app/lib/proxy-config) can stand in for them.
 export async function register() {
   // Next calls register() for every runtime; only the Node server can use
   // undici dispatchers (edge has its own fetch).
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
 
-  const proxy =
+  let proxy =
     process.env.HTTPS_PROXY ||
     process.env.https_proxy ||
     process.env.HTTP_PROXY ||
     process.env.http_proxy;
+  if (!proxy) {
+    // Children main.js spawns get the proxy in env. A `next dev` server
+    // started by the dev script does not, so fall back to proxy.json —
+    // otherwise manual mode only ever reached the renderer.
+    const { savedManualProxyUrl } = await import("./app/lib/proxy-config");
+    proxy = await savedManualProxyUrl();
+  }
   if (!proxy) return;
+  // EnvHttpProxyAgent() reads the proxy from env at construction time, so a
+  // value that came from disk has to be written back before it is built.
+  process.env.HTTPS_PROXY ||= proxy;
+  process.env.HTTP_PROXY ||= proxy;
 
   try {
     // Keep the Node-only dispatcher out of the browser webpack graph.
