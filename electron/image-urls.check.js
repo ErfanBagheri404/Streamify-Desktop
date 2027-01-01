@@ -22,8 +22,24 @@ function assertCroppedYouTubeCover(url, videoId, label) {
   assert.strictEqual(parsed.searchParams.get("w"), "320", `${label}: square width`);
   assert.strictEqual(parsed.searchParams.get("h"), "320", `${label}: square height`);
   assert.strictEqual(parsed.searchParams.get("fit"), "cover", `${label}: center-crop like mini player`);
-  const decoded = decodeURIComponent(url);
-  assert.ok(!/hqdefault|sddefault|maxresdefault/.test(decoded), `${label}: must not request letterboxed variants`);
+  // If mqdefault is missing, wsrv redirects to this hqdefault square crop.
+  const fallback = parsed.searchParams.get("default");
+  assert.ok(fallback, `${label}: hqdefault fallback required`);
+  const fallbackUrl = new URL(fallback);
+  assert.strictEqual(
+    `${fallbackUrl.origin}${fallbackUrl.pathname}`,
+    "https://wsrv.nl/",
+    `${label}: fallback must also be public`
+  );
+  assert.strictEqual(
+    fallbackUrl.searchParams.get("url"),
+    `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    `${label}: fallback uses always-available hqdefault`
+  );
+  assert.strictEqual(fallbackUrl.searchParams.get("precrop"), "1", `${label}: fallback pre-crops bars`);
+  assert.strictEqual(fallbackUrl.searchParams.get("cy"), "45", `${label}: fallback removes 45px top bar`);
+  assert.strictEqual(fallbackUrl.searchParams.get("ch"), "270", `${label}: fallback keeps 270px 16:9 content`);
+  assert.ok(!/hqdefault|sddefault|maxresdefault/.test(parsed.searchParams.get("url") || ""), `${label}: must not request letterboxed variants`);
   assert.ok(!/127\.0\.0\.1|localhost/i.test(url), `${label}: must be publicly reachable`);
 }
 
@@ -128,7 +144,7 @@ class FakeClient {
 }
 
 const originalLoad = Module._load;
-process.env.STREAMIFY_DISCORD_CLIENT_ID = "123456789012345678";
+process.env.STREAMIFY_DISCORD_CLIENT_ID = "local-self-check";
 delete process.env.STREAMIFY_DISCORD_JOIN;
 let rpc;
 Module._load = function (request, parent, isMain) {

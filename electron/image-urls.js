@@ -42,15 +42,35 @@ function isLocalHost(hostname) {
 // 320x180, generated for every video, and already 16:9 without the baked bars.
 // Center-crop it to a square via wsrv.nl — the same crop the mini player gets
 // from `object-fit: cover` — so Discord shows a clean, full-bleed cover.
+// wsrv.nl is the same image proxy `/api/youtube-thumbnail` already calls for
+// every in-app YouTube cover, so this adds no new network dependency.
+//
+// If mqdefault is ever missing, wsrv's `default` redirect falls back to
+// hqdefault (the one variant every video definitely has): pre-crop its 45px
+// letterbox bars to the 480x270 content area, then square-crop.
 function publicYouTubeCoverUrl(videoId) {
   const id = String(videoId || "").trim();
   if (!id) return null;
-  const source = `https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`;
-  const params = new URLSearchParams({
-    url: source,
-    w: String(YOUTUBE_THUMBNAIL_SIZE),
-    h: String(YOUTUBE_THUMBNAIL_SIZE),
+  const encodedId = encodeURIComponent(id);
+  const size = String(YOUTUBE_THUMBNAIL_SIZE);
+  const mqSource = `https://i.ytimg.com/vi/${encodedId}/mqdefault.jpg`;
+  const hqFallback = new URLSearchParams({
+    url: `https://i.ytimg.com/vi/${encodedId}/hqdefault.jpg`,
+    precrop: "1",
+    cx: "0",
+    cy: "45",
+    cw: "480",
+    ch: "270",
+    w: size,
+    h: size,
     fit: "cover",
+  }).toString();
+  const params = new URLSearchParams({
+    url: mqSource,
+    w: size,
+    h: size,
+    fit: "cover",
+    default: `${WSRV_BASE}?${hqFallback}`,
   });
   return `${WSRV_BASE}?${params.toString()}`;
 }
